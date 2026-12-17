@@ -8,13 +8,18 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d2d1.lib")
 
-bool running = true;
+bool isActive = true;
+bool isSizeMove = false;
+bool isMenuLoop = false;
 
 LARGE_INTEGER freq, prevTime;
 
 ID2D1Factory *pFactory = nullptr;
 ID2D1HwndRenderTarget *pRenderTarget = nullptr;
 ID2D1SolidColorBrush *pRedBrush = nullptr;
+
+constexpr float LOGICAL_WIDTH = 600.0f;
+constexpr float LOGICAL_HEIGHT = 450.0f;
 
 float x = 300.0f;
 float y = 225.0f;
@@ -27,6 +32,10 @@ template <typename T> void SafeRelease(T **ppT) {
     }
 }
 
+bool CanRun() {
+    return isActive && !isSizeMove && !isMenuLoop;
+}
+
 HRESULT CreateGraphicsResources(HWND hwnd) {
     HRESULT hResult = S_OK;
     if (pRenderTarget == nullptr) {
@@ -34,8 +43,16 @@ HRESULT CreateGraphicsResources(HWND hwnd) {
         GetClientRect(hwnd, &rc);
         D2D1_SIZE_U size = D2D1::SizeU(rc.right - rc.left, rc.bottom - rc.top);
 
+        UINT dpi = GetDpiForWindow(hwnd);
+        D2D1_RENDER_TARGET_PROPERTIES rtProps = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(),
+            static_cast<float>(dpi),
+            static_cast<float>(dpi)
+        );
+
         hResult = pFactory->CreateHwndRenderTarget(
-            D2D1::RenderTargetProperties(),
+            rtProps,
             D2D1::HwndRenderTargetProperties(hwnd, size),
             &pRenderTarget
         );
@@ -75,7 +92,7 @@ void Paint(HWND hwnd) {
 }
 
 void Update(HWND hwnd) {
-    if (!running) {
+    if (!CanRun()) {
         return;
     }
 
@@ -83,6 +100,10 @@ void Update(HWND hwnd) {
     QueryPerformanceCounter(&currTime);
     float elapsed = (float)(currTime.QuadPart - prevTime.QuadPart) / freq.QuadPart;
     prevTime = currTime;
+
+    if (elapsed > 0.05f) {
+        elapsed = 0.05f;
+    }
 
     if (GetForegroundWindow() == hwnd) {
         if (GetAsyncKeyState('W') & 0x8000) y -= speed * elapsed;
@@ -99,6 +120,59 @@ LRESULT CALLBACK WindowProc(
     LPARAM lParam
 ) {
     switch (uMsg) {
+        case WM_ENTERSIZEMOVE: {
+            isSizeMove = true;
+            return 0;
+        }
+        case WM_EXITSIZEMOVE: {
+            QueryPerformanceCounter(&prevTime);
+            isSizeMove = false;
+            return 0;
+        }
+
+        case WM_ENTERMENULOOP: {
+            isMenuLoop = true;
+            return 0;
+        }
+        case WM_EXITMENULOOP: {
+            QueryPerformanceCounter(&prevTime);
+            isMenuLoop = false;
+            return 0;
+        }
+
+        case WM_ACTIVATE: {
+            if (LOWORD(wParam) == WA_INACTIVE) {
+                isActive = false;
+            } else {
+                QueryPerformanceCounter(&prevTime);
+                isActive = true;
+            }
+            return 0;
+        }
+
+        case WM_CAPTURECHANGED: {
+            QueryPerformanceCounter(&prevTime);
+            return 0;
+        }
+
+        case WM_DPICHANGED: {
+            UINT dpi = HIWORD(wParam);
+            if (pRenderTarget != nullptr) {
+                pRenderTarget->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
+            }
+            RECT* const prcNewWindow = reinterpret_cast<RECT*>(lParam);
+            SetWindowPos(
+                hwnd,
+                nullptr,
+                prcNewWindow->left,
+                prcNewWindow->top,
+                prcNewWindow->right - prcNewWindow->left,
+                prcNewWindow->bottom - prcNewWindow->top,
+                SWP_NOZORDER | SWP_NOACTIVATE
+            );
+            return 0;
+        }
+
         case WM_SIZE: {
             if (wParam == SIZE_RESTORED) {
                 QueryPerformanceCounter(&prevTime);
@@ -111,18 +185,8 @@ LRESULT CALLBACK WindowProc(
             return 0;
         }
 
-        case WM_ENTERSIZEMOVE: {
-            running = false;
-            return 0;
-        }
-
-        case WM_EXITSIZEMOVE: {
-            QueryPerformanceCounter(&prevTime);
-            running = true;
-            return 0;
-        }
-
         case WM_PAINT: {
+            Paint(hwnd);
             ValidateRect(hwnd, nullptr);
             return 0;
         }
@@ -160,6 +224,15 @@ int WINAPI wWinMain(
         return 0;
     }
 
+    UINT initialDpi = GetDpiForSystem();
+    RECT rc = {
+        0,
+        0,
+        static_cast<LONG>(LOGICAL_WIDTH * initialDpi / 96.0f),
+        static_cast<LONG>(LOGICAL_HEIGHT * initialDpi / 96.0f)
+    };
+    AdjustWindowRectExForDpi(&rc, WS_OVERLAPPEDWINDOW, FALSE, 0, initialDpi);
+
     HWND hwnd = CreateWindowEx(
         0,
         CLASS_NAME,
@@ -167,8 +240,8 @@ int WINAPI wWinMain(
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
-        600,
-        450,
+        rc.right - rc.left,
+        rc.bottom - rc.top,
         nullptr,
         nullptr,
         hInstance,
@@ -190,7 +263,7 @@ int WINAPI wWinMain(
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         } else {
-            if (IsIconic(hwnd)) {
+            if (IsIconic(hwnd) || !CanRun()) {
                 Sleep(10);
                 continue;
             }
