@@ -77,6 +77,11 @@ void Paint(HWND hwnd) {
     if (FAILED(hResult)) {
         return;
     }
+
+    if (pRenderTarget->CheckWindowState() & D2D1_WINDOW_STATE_OCCLUDED) {
+        return;
+    }
+
     pRenderTarget->BeginDraw();
 
     pRenderTarget->Clear(D2D1::ColorF(D2D1::ColorF::White));
@@ -186,9 +191,15 @@ LRESULT CALLBACK WindowProc(
         }
 
         case WM_PAINT: {
+            PAINTSTRUCT ps;
+            BeginPaint(hwnd, &ps);
             Paint(hwnd);
-            ValidateRect(hwnd, nullptr);
+            EndPaint(hwnd, &ps);
             return 0;
+        }
+
+        case WM_ERASEBKGND: {
+            return 1;
         }
 
         case WM_DESTROY: {
