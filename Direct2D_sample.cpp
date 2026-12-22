@@ -18,8 +18,8 @@ ID2D1Factory *pFactory = nullptr;
 ID2D1HwndRenderTarget *pRenderTarget = nullptr;
 ID2D1SolidColorBrush *pRedBrush = nullptr;
 
-constexpr float LOGICAL_WIDTH = 600.0f;
-constexpr float LOGICAL_HEIGHT = 450.0f;
+constexpr float DEFAULT_WIDTH = 600.0f;
+constexpr float DEFAULT_HEIGHT = 450.0f;
 
 float x = 300.0f;
 float y = 225.0f;
@@ -30,6 +30,11 @@ template <typename T> void SafeRelease(T **ppT) {
         (*ppT)->Release();
         *ppT = nullptr;
     }
+}
+
+void DiscardGraphicsResources() {
+    SafeRelease(&pRedBrush);
+    SafeRelease(&pRenderTarget);
 }
 
 bool CanRun() {
@@ -63,13 +68,12 @@ HRESULT CreateGraphicsResources(HWND hwnd) {
                 &pRedBrush
             );
         }
+
+        if (FAILED(hResult)) {
+            DiscardGraphicsResources();
+        }
     }
     return hResult;
-}
-
-void DiscardGraphicsResources() {
-    SafeRelease(&pRedBrush);
-    SafeRelease(&pRenderTarget);
 }
 
 void Paint(HWND hwnd) {
@@ -183,9 +187,11 @@ LRESULT CALLBACK WindowProc(
                 QueryPerformanceCounter(&prevTime);
             }
             if (pRenderTarget != nullptr) {
-                int width = LOWORD(lParam);
-                int height = HIWORD(lParam);
-                pRenderTarget->Resize(D2D1::SizeU(width, height));
+                if (wParam != SIZE_MINIMIZED) {
+                    int width = LOWORD(lParam);
+                    int height = HIWORD(lParam);
+                    pRenderTarget->Resize(D2D1::SizeU(width, height));
+                }
             }
             return 0;
         }
@@ -239,8 +245,8 @@ int WINAPI wWinMain(
     RECT rc = {
         0,
         0,
-        static_cast<LONG>(LOGICAL_WIDTH * initialDpi / 96.0f),
-        static_cast<LONG>(LOGICAL_HEIGHT * initialDpi / 96.0f)
+        static_cast<LONG>(DEFAULT_WIDTH * initialDpi / 96.0f),
+        static_cast<LONG>(DEFAULT_HEIGHT * initialDpi / 96.0f)
     };
     AdjustWindowRectExForDpi(&rc, WS_OVERLAPPEDWINDOW, FALSE, 0, initialDpi);
 

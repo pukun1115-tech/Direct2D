@@ -1,30 +1,113 @@
 {
     "version": "2.0.0",
+    "options": {
+        "cwd": "${fileDirname}",
+        "shell": {
+            "executable": "cmd.exe",
+            "args": [
+                "/d",
+                "/c"
+            ]
+        }
+    },
     "tasks": [
         {
+            "label": "Build & Run (Debug)",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "Build Active File (Debug)",
+                "Run .exe File"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Build & Run (Release)",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "Build Active File (Release)",
+                "Run .exe File"
+            ],
+            "problemMatcher": []
+        },
+        {
             "type": "shell",
-            "label": "pu Build active c/c++ file",
+            "label": "Run .exe File",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-Command",
+                "Get-ChildItem -Recurse -Filter *.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object { $rel = Resolve-Path $_.FullName -Relative; Write-Host Run $rel -ForegroundColor Green; Start-Process $_.FullName }"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "label": "Make Debug Dir",
+            "command": "if not exist \"${fileDirname}\\build\\debug\" mkdir \"${fileDirname}\\build\\debug\"",
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "label": "Build Active File (Debug)",
+            "dependsOn": "Make Debug Dir",
             "command": "cl.exe",
             "args": [
+                "/std:c++20",
                 "/Zi",
+                "/FS",
+                "/Od",
+                "/D_DEBUG",
+                "/MTd",
                 "/EHsc",
                 "/utf-8",
                 "${file}",
-                "/Fe:${fileDirname}\\${fileBasenameNoExtension}.exe",
+                "/Fo:build\\debug\\",
+                "/Fd:build\\debug\\",
+                "/Fe:build\\debug\\${fileBasenameNoExtension}.exe",
                 "/link",
                 "/SUBSYSTEM:WINDOWS"
             ],
-            "options": {
-                "cwd": "${fileDirname}"
-            },
             "problemMatcher": [
                 "$msCompile"
             ],
             "group": {
                 "kind": "build",
                 "isDefault": true
-            },
-            "detail": "pu Build active c/c++ file."
+            }
+        },
+        {
+            "type": "shell",
+            "label": "Make Release Dir",
+            "command": "if not exist \"${fileDirname}\\build\\release\" mkdir \"${fileDirname}\\build\\release\"",
+            "problemMatcher": []
+        },
+        {
+            "type": "shell",
+            "label": "Build Active File (Release)",
+            "dependsOn": "Make Release Dir",
+            "command": "cl.exe",
+            "args": [
+                "/std:c++20",
+                "/O2",
+                "/DNDEBUG",
+                "/MT",
+                "/GL",
+                "/EHsc",
+                "/utf-8",
+                "${file}",
+                "/Fo:build\\release\\",
+                "/Fe:build\\release\\${fileBasenameNoExtension}.exe",
+                "/link",
+                "/SUBSYSTEM:WINDOWS",
+                "/LTCG"
+            ],
+            "problemMatcher": [
+                "$msCompile"
+            ],
+            "group": "build"
         }
     ]
 }
