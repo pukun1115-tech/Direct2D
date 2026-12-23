@@ -4,6 +4,9 @@
 
 #include <windows.h>
 #include <d2d1.h>
+#include <string>
+#include <optional>
+#include <cmath>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d2d1.lib")
@@ -16,14 +19,79 @@ LARGE_INTEGER freq, prevTime;
 
 ID2D1Factory *pFactory = nullptr;
 ID2D1HwndRenderTarget *pRenderTarget = nullptr;
-ID2D1SolidColorBrush *pRedBrush = nullptr;
+ID2D1SolidColorBrush *pBrush = nullptr;
 
 constexpr float DEFAULT_WIDTH = 600.0f;
 constexpr float DEFAULT_HEIGHT = 450.0f;
 
-float x = 300.0f;
-float y = 225.0f;
+constexpr float PLAYER_SIZE = 30.0f;
+constexpr float TILE_SIZE = 60.0f;
+
+constexpr int MAP_COLS = 8;//x
+constexpr int MAP_ROWS = 8;//y
+
+const std::string MAZE_MAP[MAP_ROWS] = {
+    "########",
+    "#.#....#",
+    "#.#.##.#",
+    "#.#.#..#",
+    "#.#.#.##",
+    "#.#.#.##",
+    "#...#..#",
+    "########"
+};
+
+float x = 1.5f * TILE_SIZE;
+float y = 1.5f * TILE_SIZE;
 float speed = 256.0f;
+
+struct Rect {
+    float minX;
+    float minY;
+    float maxX;
+    float maxY;
+
+    static Rect FromCenter(float cx, float cy, float width, float height) {
+        return {
+            cx - (width / 2.0f),
+            cy - (height / 2.0f),
+            cx + (width / 2.0f),
+            cy + (height / 2.0f)
+        };
+    }
+
+    bool Intersects(const Rect &other) const {
+        return (minX < other.maxX) && (maxX > other.minX) && (minY < other.maxY) && (maxY > other.minY);
+    }
+};
+
+std::optional<Rect> GetCollidingWall(const Rect &playerRect) {
+    int leftTile = static_cast<int>(std::floor(playerRect.minX / TILE_SIZE));
+    int rightTile = static_cast<int>(std::ceil(playerRect.maxX / TILE_SIZE));
+    int topTile = static_cast<int>(std::floor(playerRect.minY / TILE_SIZE));
+    int bottomTile = static_cast<int>(std::ceil(playerRect.maxY / TILE_SIZE));
+
+    for (int row = topTile; row <= bottomTile; row++) {
+        for (int col = leftTile; col <= rightTile; col++) {
+            if (row < 0 || row >= MAP_ROWS || col < 0 || col >= MAP_COLS || MAZE_MAP[row][col] != '#') {
+                continue;
+            }
+
+            Rect wallRect = {
+                col * TILE_SIZE,
+                row * TILE_SIZE,
+                (col + 1) * TILE_SIZE,
+                (row + 1) * TILE_SIZE
+            };
+
+            if (playerRect.Intersects(wallRect)) {
+                return wallRect;
+            }
+        }
+    }
+
+    return std::nullopt;
+}
 
 template <typename T> void SafeRelease(T **ppT) {
     if (*ppT != nullptr) {
@@ -33,7 +101,7 @@ template <typename T> void SafeRelease(T **ppT) {
 }
 
 void DiscardGraphicsResources() {
-    SafeRelease(&pRedBrush);
+    SafeRelease(&pBrush);
     SafeRelease(&pRenderTarget);
 }
 
@@ -65,7 +133,7 @@ HRESULT CreateGraphicsResources(HWND hwnd) {
         if (SUCCEEDED(hResult)) {
             hResult = pRenderTarget->CreateSolidColorBrush(
                 D2D1::ColorF(D2D1::ColorF::Red),
-                &pRedBrush
+                &pBrush
             );
         }
 
@@ -90,8 +158,36 @@ void Paint(HWND hwnd) {
 
     pRenderTarget->Clear(D2D1::ColorF(D2D1::ColorF::White));
 
-    D2D1_RECT_F box = D2D1::RectF(x - 8.0f, y - 8.0f, x + 8.0f, y + 8.0f);
-    pRenderTarget->FillRectangle(&box, pRedBrush);
+    D2D1_SIZE_F rtSize = pRenderTarget->GetSize();
+    float offsetX = (rtSize.width / 2) - x;
+    float offsetY = (rtSize.height / 2) - y;
+    pRenderTarget->SetTransform(D2D1::Matrix3x2F::Translation(offsetX, offsetY));
+
+    pBrush->SetColor(D2D1::ColorF(D2D1::ColorF::Blue));
+    for (int row = 0; row < MAP_ROWS; row++) {
+        for (int col = 0; col < MAP_COLS; col++) {
+            if (MAZE_MAP[row][col] == '#') {
+                D2D1_RECT_F wallRect = D2D1::RectF(
+                    col * TILE_SIZE,
+                    row * TILE_SIZE,
+                    (col + 1) * TILE_SIZE,
+                    (row + 1) * TILE_SIZE
+                );
+                pRenderTarget->FillRectangle(&wallRect, pBrush);
+            }
+        }
+    }
+
+    pBrush->SetColor(D2D1::ColorF(D2D1::ColorF::Red));
+    D2D1_RECT_F box = D2D1::RectF(
+        x - (PLAYER_SIZE / 2.0f),
+        y - (PLAYER_SIZE / 2.0f),
+        x + (PLAYER_SIZE / 2.0f),
+        y + (PLAYER_SIZE / 2.0f)
+    );
+    pRenderTarget->FillRectangle(&box, pBrush);
+
+    pRenderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
 
     hResult = pRenderTarget->EndDraw();
 
@@ -115,10 +211,38 @@ void Update(HWND hwnd) {
     }
 
     if (GetForegroundWindow() == hwnd) {
-        if (GetAsyncKeyState('W') & 0x8000) y -= speed * elapsed;
-        if (GetAsyncKeyState('S') & 0x8000) y += speed * elapsed;
-        if (GetAsyncKeyState('D') & 0x8000) x += speed * elapsed;
-        if (GetAsyncKeyState('A') & 0x8000) x -= speed * elapsed;
+        float dx = 0.0f;
+        float dy = 0.0f;
+        if (GetAsyncKeyState('S') & 0x8000) dy += 1;
+        if (GetAsyncKeyState('W') & 0x8000) dy -= 1;
+        if (GetAsyncKeyState('D') & 0x8000) dx += 1;
+        if (GetAsyncKeyState('A') & 0x8000) dx -= 1;
+
+        const float length = std::sqrt(dx * dx + dy * dy);
+        if (length != 0.0f) {
+            dx /= length;
+            dy /= length;
+        }
+
+        float halfSize = PLAYER_SIZE / 2.0f;
+
+        x += dx * speed * elapsed;
+        if (const std::optional<Rect> hitWall = GetCollidingWall(Rect::FromCenter(x, y, PLAYER_SIZE, PLAYER_SIZE)); hitWall.has_value()) {
+            if (dx > 0.0f) {
+                x = (hitWall->minX) - halfSize;
+            } else if (dx < 0.0f) {
+                x = (hitWall->maxX) + halfSize;
+            }
+        }
+
+        y += dy * speed * elapsed;
+        if (const std::optional<Rect> hitWall = GetCollidingWall(Rect::FromCenter(x, y, PLAYER_SIZE, PLAYER_SIZE)); hitWall.has_value()) {
+            if (dy > 0.0f) {
+                y = (hitWall->minY) - halfSize;
+            } else if (dy < 0.0f) {
+                y = (hitWall->maxY) + halfSize;
+            }
+        }
     }
 }
 
