@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <d2d1.h>
 
+#pragma comment(linker, "/SUBSYSTEM:WINDOWS")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d2d1.lib")
 
@@ -16,7 +17,7 @@ LARGE_INTEGER freq, prevTime;
 
 ID2D1Factory *pFactory = nullptr;
 ID2D1HwndRenderTarget *pRenderTarget = nullptr;
-ID2D1SolidColorBrush *pRedBrush = nullptr;
+ID2D1SolidColorBrush *pBrush = nullptr;
 
 constexpr float DEFAULT_WIDTH = 600.0f;
 constexpr float DEFAULT_HEIGHT = 450.0f;
@@ -33,7 +34,7 @@ template <typename T> void SafeRelease(T **ppT) {
 }
 
 void DiscardGraphicsResources() {
-    SafeRelease(&pRedBrush);
+    SafeRelease(&pBrush);
     SafeRelease(&pRenderTarget);
 }
 
@@ -65,7 +66,7 @@ HRESULT CreateGraphicsResources(HWND hwnd) {
         if (SUCCEEDED(hResult)) {
             hResult = pRenderTarget->CreateSolidColorBrush(
                 D2D1::ColorF(D2D1::ColorF::Red),
-                &pRedBrush
+                &pBrush
             );
         }
 
@@ -90,8 +91,10 @@ void Paint(HWND hwnd) {
 
     pRenderTarget->Clear(D2D1::ColorF(D2D1::ColorF::White));
 
+    pBrush->SetColor(D2D1::ColorF(0.0f, 0.0f, 1.0f, 1.0f));
+
     D2D1_RECT_F box = D2D1::RectF(x - 8.0f, y - 8.0f, x + 8.0f, y + 8.0f);
-    pRenderTarget->FillRectangle(&box, pRedBrush);
+    pRenderTarget->FillRectangle(&box, pBrush);
 
     hResult = pRenderTarget->EndDraw();
 

@@ -8,6 +8,7 @@
 #include <optional>
 #include <cmath>
 
+#pragma comment(linker, "/SUBSYSTEM:WINDOWS")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "d2d1.lib")
 

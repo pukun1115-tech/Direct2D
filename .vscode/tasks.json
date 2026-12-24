@@ -66,9 +66,7 @@
                 "${file}",
                 "/Fo:build\\debug\\",
                 "/Fd:build\\debug\\",
-                "/Fe:build\\debug\\${fileBasenameNoExtension}.exe",
-                "/link",
-                "/SUBSYSTEM:WINDOWS"
+                "/Fe:build\\debug\\${fileBasenameNoExtension}.exe"
             ],
             "problemMatcher": [
                 "$msCompile"
@@ -101,7 +99,6 @@
                 "/Fo:build\\release\\",
                 "/Fe:build\\release\\${fileBasenameNoExtension}.exe",
                 "/link",
-                "/SUBSYSTEM:WINDOWS",
                 "/LTCG"
             ],
             "problemMatcher": [
